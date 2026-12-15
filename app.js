@@ -80,16 +80,28 @@
   const SEAM_SCORE_PROMINENCE = 0.12;
   const SEAM_MAX_BAND_RATIO = 0.45;
   const SEAM_EXTRA_PADDING = 0;
+  // 真正的分隔線兩側是背景；內容黑色外框的抗鋸齒灰邊，緊貼的一側是深色線條。
+  const SEAM_EDGE_INK_RATIO = 0.5;
+  const SEAM_EDGE_INK_REACH = 3;
+  const INK_BRIGHTNESS_MAX = 110;
   const BACKGROUND_CANDIDATE_DISTANCE = 112;
   const BACKGROUND_FULL_ALPHA_DISTANCE = 180;
+  // 外緣出現第二種中性色且佔一定比例時，視為 AI 畫出來的灰白棋盤格（假透明）。
+  const BACKGROUND_SECONDARY_MIN_DISTANCE = 18;
+  const BACKGROUND_SECONDARY_MIN_SHARE = 0.25;
+  const BACKGROUND_TONE_TOLERANCE = 12;
+  const OUTPUT_MARGIN = 10;
+  const EDGE_FRAGMENT_MAX_SHARE = 0.02;
+  const EDGE_FRAGMENT_MAX_DEPTH_RATIO = 0.06;
+  const EDGE_SPECK_MAX_DEPTH = 3;
   const QUALITY_WHITE_RATIO_WARNING = 0.16;
   const QUALITY_EDGE_RATIO_WARNING = 0.06;
-  const CLOUD_FOLDER_URL =
+  const GUIDE_DOC_URL =
     "https://docs.google.com/document/d/13Cl-Zr3Vk99Xa7McNSn-I8WwA6MdVRkHs1YmG45oulQ/edit";
 
   const state = {
     selectedCount: DEFAULT_STICKER_COUNT,
-    sourceResolution: "high",
+    sourceResolution: "standard",
     exportResolution: "line",
     sourceFile: null,
     sourceImage: null,
@@ -114,7 +126,7 @@
 
   function init() {
     cacheElements();
-    elements.cloudFolderLink.href = CLOUD_FOLDER_URL;
+    elements.guideDocLink.href = GUIDE_DOC_URL;
     bindEvents();
     setStickerCount(DEFAULT_STICKER_COUNT, false);
     renderPhraseEditor();
@@ -123,7 +135,9 @@
 
   function cacheElements() {
     const ids = [
-      "cloud-folder-link",
+      "guide-doc-link",
+      "open-prompt-link",
+      "prompt-builder",
       "upload-zone",
       "upload-zone-title",
       "upload-zone-hint",
@@ -197,6 +211,12 @@
   }
 
   function bindEvents() {
+    elements.openPromptLink.addEventListener("click", function (event) {
+      event.preventDefault();
+      elements.promptBuilder.open = true;
+      elements.promptBuilder.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
     elements.imageInput.addEventListener("change", function (event) {
       const file = event.target.files && event.target.files[0];
       if (file) {
@@ -411,7 +431,7 @@
     elements.copyPromptButton.disabled = missing > 0;
 
     if (missing > 0) {
-      elements.promptStatus.textContent = "請先補完每一格的貼圖文字，再複製 AI Prompt。";
+      elements.promptStatus.textContent = "請先補完每一格的貼圖文字，再複製 AI 提示詞。";
       elements.promptStatus.classList.add("is-error");
       elements.promptStatus.hidden = false;
     } else if (elements.promptStatus.classList.contains("is-error")) {
@@ -427,47 +447,48 @@
     const sourceSpec = getSourceImageSpec(state.selectedCount);
     const phrases = getCurrentPhrases();
     const ratio = formatSimplifiedRatio(config.columns, config.rows);
+    // 每句用「」包住，讓 AI 分得清哪些是要照抄的貼圖文字、哪些是規則。
     const phraseBlock = phrases.map(function (phrase) {
-      return "- " + phrase;
+      return "「" + phrase + "」";
     }).join("\n");
 
+    // 背景先要真透明、做不到就退回純白：兩種裁切器都能處理。
+    // 「不要棋盤格」必須明說：生圖 AI 常把灰白棋盤格畫進圖裡冒充透明。
     return [
-      "請以使用者附上的 Q 版角色參考圖作為唯一角色來源，製作一張完整的 LINE 貼圖大圖。",
+      "請以我附上的 Q 版角色圖作為唯一角色來源，畫一張 LINE 貼圖排列大圖。這張圖之後會用程式自動切成 " + state.selectedCount + " 張，所以版面和背景請嚴格照做。",
       "",
-      "【輸出與版面規格】",
-      "- 最終只輸出一張完整圖片，不要輸出多張分開的圖片。",
-      "- 圖片尺寸：" + sourceSpec.imageWidth + " × " + sourceSpec.imageHeight + " px。",
-      "- 圖片比例：" + ratio + "。",
-      "- 排列方式：" + config.columns + " 欄 × " + config.rows + " 行，共 " + state.selectedCount + " 格。",
-      "- 每格尺寸：" + sourceSpec.cellSize + " × " + sourceSpec.cellSize + " px。",
-      "- 排列順序由左至右、由上至下。",
-      "- 每一格只能有一張 LINE 貼圖、一位完整人物與一句對應文字。",
-      "- 每個人物與文字都必須完整留在自己的格子內，不可跨越格線、裁切、重疊或跑到相鄰格子。",
+      "【版面】",
+      "- 只輸出一張完整圖片，不要分成多張。",
+      "- 圖片比例 " + ratio + "，排成 " + config.columns + " 欄 × " + config.rows + " 行，共 " + state.selectedCount + " 格。用你能輸出的最高解析度（理想是 " + sourceSpec.imageWidth + " × " + sourceSpec.imageHeight + " px，每格 " + sourceSpec.cellSize + " × " + sourceSpec.cellSize + " px）。",
+      "- 每一格大小完全相同、等距排列，不要讓某一行或某一欄特別高或特別寬。",
+      "- 每格只放一位角色和一句文字，置中擺放。角色一定要全身入鏡，從頭到腳（包含雙腳）都要畫出來；空間不夠時，把角色和文字一起縮小，不可裁掉身體。",
+      "- 任何角色、文字或道具都不可超出自己的格子，和相鄰格子之間要留明顯空白。",
+      "",
+      "【背景】",
+      "- 請輸出真正透明背景的 PNG；如果無法輸出透明背景，整張圖的背景（包括格子和格子之間）就全部用同一個平塗純白色（#FFFFFF）。",
+      "- 不要把灰白棋盤格畫進圖裡（那不是透明）；也不要漸層、陰影、地面投影、光暈、紙張紋理或任何背景圖案。",
+      "- 角色、文字和道具外圍都要有完整封閉的粗黑外框；白色衣服、眼白和白色道具都要被黑框包住，不可直接碰到白色背景。",
       "",
       "【角色一致性】",
-      "- 所有格子必須使用完全相同的角色，不可重新設計人物。",
-      "- 髮型、臉型、五官、眼鏡、帽子、服裝、配件、身體比例、畫風與配色必須保持一致。",
+      "- 所有格子使用完全相同的角色，不可重新設計人物。",
+      "- 髮型、臉型、五官、眼鏡、帽子、服裝、配件、身體比例、畫風與配色保持一致。",
       "- 每格只改變符合文字情境的表情、姿勢與肢體動作。",
-      "- 人物必須全身入鏡，保持大頭、小身體的日系可愛 Chibi Q 版比例。",
+      "- 大頭、小身體的日系可愛 Chibi Q 版比例，粗黑外框，色彩鮮豔明亮。",
       "",
-      "【文字與情境】",
-      "請依照以下順序，把每一句文字放入對應格子；文字必須清楚、完整、不可改字：",
+      "【文字】",
+      "以下每一行是一格的文字，由左至右、由上至下依序放入。只畫「」裡面的內容，「」本身不要畫：",
       phraseBlock,
-      "- 可依文字意思加入少量情境元素，例如咖啡、筆電、愛心、星星、文件或電話，但不可喧賓奪主。",
-      "",
-      "【視覺風格】",
-      "- 白色背景。",
-      "- 粗黑外框，色彩鮮豔明亮。",
-      "- 日系可愛 Chibi Q 版風格，高解析度。",
-      "- 字體大、粗體、清楚易讀；人物與文字不可互相遮擋。",
-      "- 四周保留足夠安全空白，方便後續自動裁切。",
+      "- 每一格的文字逐字照抄，不要翻譯、改字、加字或漏字；中文一律用繁體字。",
+      "- 文字裡的表情符號（例如 👋）請畫成文字旁的小圖案。",
+      "- 字體大、粗、清楚；文字用鮮豔或深色填色並加粗黑外框，不要用白色字；文字放在角色上方或下方，不可蓋住角色。",
+      "- 可依文字意思加入少量小道具，例如咖啡、筆電、愛心或星星，但不可喧賓奪主。",
       "",
       "【嚴格禁止】",
-      "- 圖片中絕對不要出現任何數字、序號、編號或格子標記。",
-      "- 不要加入 Logo、浮水印、邊框、格線、分隔線、框線或任何與貼圖無關的裝飾。",
-      "- 不要新增其他角色，不要改變參考角色，不要讓人物或文字跨格。",
+      "- 不要出現任何數字、序號、編號或格子標記。",
+      "- 不要加入 Logo、浮水印、格子邊框、格線、分隔線或任何與貼圖無關的裝飾。",
+      "- 不要新增其他角色，不要改變參考角色。",
       "",
-      "請先確認所有 " + state.selectedCount + " 格都完整存在，再輸出這一張完整的 LINE 貼圖排列大圖。"
+      "輸出前請檢查：共 " + state.selectedCount + " 格、每格文字正確、背景是透明或純白且沒有棋盤格，再輸出這一張圖。"
     ].join("\n");
   }
 
@@ -503,7 +524,7 @@
       } else {
         copyTextWithFallback(prompt);
       }
-      elements.promptStatus.textContent = "✓ AI Prompt 已複製，可以貼給 ChatGPT 或其他生圖 AI。";
+      elements.promptStatus.textContent = "✓ 已複製。貼給 ChatGPT 等生圖 AI 時，記得一起附上 Q 版角色圖。";
       elements.promptStatus.classList.remove("is-error");
       elements.promptStatus.hidden = false;
     } catch (error) {
@@ -593,9 +614,9 @@
     const sourceSpec = getSourceImageSpec(state.selectedCount);
     const exportPreset = getExportPreset();
     elements.sourceResolutionStatus.textContent = sourceResolution.label + "來源";
-    elements.sourceResolutionNote.textContent = "建議以 " + sourceResolution.description + " 生成大圖（" + sourceSpec.imageWidth + " × " + sourceSpec.imageHeight + " px）。只更新 AI Prompt，不會放大已上傳圖片。";
+    elements.sourceResolutionNote.textContent = "建議以 " + sourceResolution.description + " 生成大圖（" + sourceSpec.imageWidth + " × " + sourceSpec.imageHeight + " px）。只更新 AI 提示詞，不會放大已上傳圖片。";
     elements.exportResolutionNote.textContent = exportPreset.lineCompliant
-      ? "LINE：單張最多 370 × 320 px、1 MB。"
+      ? "LINE：最多 370 × 320 px、1 MB，四周自動留 10 px、寬高調成偶數。"
       : exportPreset.label + "：非 LINE 上架檔；放大不會補回來源細節。";
   }
 
@@ -688,6 +709,8 @@
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     const separatorCountsX = new Uint32Array(canvas.width);
     const separatorCountsY = new Uint32Array(canvas.height);
+    const inkCountsX = new Uint32Array(canvas.width);
+    const inkCountsY = new Uint32Array(canvas.height);
     let hasTransparency = false;
 
     for (let y = 0; y < canvas.height; y += 1) {
@@ -706,6 +729,9 @@
         if (alpha > ALPHA_THRESHOLD && maximum - minimum <= 14 && brightness >= 165 && brightness < 250) {
           separatorCountsX[x] += 1;
           separatorCountsY[y] += 1;
+        } else if (alpha > ALPHA_THRESHOLD && brightness < INK_BRIGHTNESS_MAX) {
+          inkCountsX[x] += 1;
+          inkCountsY[y] += 1;
         }
       }
     }
@@ -718,6 +744,12 @@
         return count / canvas.height;
       }),
       separatorScoresY: Float32Array.from(separatorCountsY, function (count) {
+        return count / canvas.width;
+      }),
+      inkScoresX: Float32Array.from(inkCountsX, function (count) {
+        return count / canvas.height;
+      }),
+      inkScoresY: Float32Array.from(inkCountsY, function (count) {
         return count / canvas.width;
       })
     };
@@ -988,6 +1020,9 @@
     if (bandEnd - bandStart + 1 > maximumBandWidth) {
       return null;
     }
+    if (getAdjacentInkScore(sourceAnalysis, axis, bandStart, bandEnd) >= bestScore * SEAM_EDGE_INK_RATIO) {
+      return null;
+    }
 
     return { start: bandStart, end: bandEnd, score: bestScore, prominence: bestScore - baselineScore };
   }
@@ -995,6 +1030,15 @@
   function getSeparatorLineScore(sourceAnalysis, axis, coordinate) {
     const scores = axis === "x" ? sourceAnalysis.separatorScoresX : sourceAnalysis.separatorScoresY;
     return scores[coordinate] || 0;
+  }
+
+  function getAdjacentInkScore(sourceAnalysis, axis, bandStart, bandEnd) {
+    const scores = axis === "x" ? sourceAnalysis.inkScoresX : sourceAnalysis.inkScoresY;
+    let maximum = 0;
+    for (let offset = 1; offset <= SEAM_EDGE_INK_REACH; offset += 1) {
+      maximum = Math.max(maximum, scores[bandStart - offset] || 0, scores[bandEnd + offset] || 0);
+    }
+    return maximum;
   }
 
   function renderCropPreview() {
@@ -1014,6 +1058,7 @@
     const context = canvas.getContext("2d");
     canvas.width = state.sourceCanvas.width;
     canvas.height = state.sourceCanvas.height;
+    canvas.parentElement.style.setProperty("--preview-ratio", String(canvas.width / canvas.height));
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.drawImage(state.sourceCanvas, 0, 0);
 
@@ -1289,14 +1334,20 @@
         const row = Math.floor(index / config.columns);
         const column = index % config.columns;
         const cropCanvas = cropCell(state.sourceCanvas, column, row, config);
+        const outputHasAlpha = state.sourceHasTransparency || state.removeLightBackground;
         const backgroundProcessedCanvas = state.removeLightBackground && !state.sourceHasTransparency
           ? removeNearWhiteBackground(cropCanvas)
           : cropCanvas;
-        const trimmedCanvas = state.sourceHasTransparency || state.removeLightBackground
-          ? trimTransparentArea(backgroundProcessedCanvas, TRIM_SAFETY_MARGIN)
+        const cleanedCanvas = outputHasAlpha
+          ? removeEdgeFragments(backgroundProcessedCanvas)
           : backgroundProcessedCanvas;
+        const trimmedCanvas = outputHasAlpha
+          ? trimTransparentArea(cleanedCanvas, TRIM_SAFETY_MARGIN)
+          : cleanedCanvas;
         const quality = analyzeStickerQuality(trimmedCanvas);
-        const resizedCanvas = resizeSticker(trimmedCanvas);
+        const resizedCanvas = outputHasAlpha
+          ? fitStickerCanvas(trimmedCanvas)
+          : resizeSticker(trimmedCanvas);
         const blob = await canvasToBlob(resizedCanvas, "image/png");
 
         const validation = validateSticker(blob, resizedCanvas.width, resizedCanvas.height);
@@ -1418,7 +1469,7 @@
     const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
     const pixels = imageData.data;
     const pixelCount = canvas.width * canvas.height;
-    const backgroundColor = estimateLightBackgroundColor(imageData);
+    const backgroundPalette = estimateBackgroundPalette(imageData);
     const candidateMask = new Uint8Array(pixelCount);
 
     for (let position = 0; position < pixelCount; position += 1) {
@@ -1426,9 +1477,9 @@
       if (pixels[pixelIndex + 3] <= ALPHA_THRESHOLD) {
         continue;
       }
-      const distance = getColorDistance(pixels, pixelIndex, backgroundColor);
+      const match = matchBackgroundColor(pixels, pixelIndex, backgroundPalette);
       const brightness = (pixels[pixelIndex] + pixels[pixelIndex + 1] + pixels[pixelIndex + 2]) / 3;
-      if (distance <= BACKGROUND_CANDIDATE_DISTANCE && brightness >= 135) {
+      if (match.distance <= BACKGROUND_CANDIDATE_DISTANCE && brightness >= 135) {
         candidateMask[position] = 1;
       }
     }
@@ -1436,7 +1487,7 @@
     if (state.backgroundCleanupMode === "strong") {
       for (let position = 0; position < pixelCount; position += 1) {
         if (candidateMask[position]) {
-          applyBackgroundTransparency(pixels, position * 4, backgroundColor);
+          applyBackgroundTransparency(pixels, position * 4, backgroundPalette);
         }
       }
     } else {
@@ -1445,7 +1496,7 @@
         candidateMask,
         canvas.width,
         canvas.height,
-        backgroundColor
+        backgroundPalette
       );
     }
 
@@ -1453,7 +1504,7 @@
     return canvas;
   }
 
-  function removeEdgeConnectedBackground(pixels, candidateMask, width, height, backgroundColor) {
+  function removeEdgeConnectedBackground(pixels, candidateMask, width, height, backgroundPalette) {
     const queue = [];
     const visited = new Uint8Array(width * height);
 
@@ -1478,7 +1529,7 @@
     while (queueIndex < queue.length) {
       const position = queue[queueIndex];
       queueIndex += 1;
-      applyBackgroundTransparency(pixels, position * 4, backgroundColor);
+      applyBackgroundTransparency(pixels, position * 4, backgroundPalette);
       const x = position % width;
       const y = Math.floor(position / width);
 
@@ -1498,7 +1549,8 @@
     }
   }
 
-  function estimateLightBackgroundColor(imageData) {
+  // 回傳每格外緣的背景色：一般白底只有一種；AI 把灰白棋盤格畫進圖裡（假透明）時會有兩種。
+  function estimateBackgroundPalette(imageData) {
     const samples = [];
     const pixels = imageData.data;
 
@@ -1526,12 +1578,28 @@
     }
 
     if (samples.length < 8) {
-      return [255, 255, 255];
+      return [[255, 255, 255]];
     }
     samples.sort(function (first, second) { return second[3] - first[3]; });
-    const lightestSamples = samples.slice(0, Math.max(8, Math.ceil(samples.length * 0.6)));
+    const primary = getMedianColor(samples.slice(0, Math.max(8, Math.ceil(samples.length * 0.6))));
+
+    const otherTones = samples.filter(function (entry) {
+      return getColorDistance(entry, 0, primary) > BACKGROUND_SECONDARY_MIN_DISTANCE &&
+        Math.max(entry[0], entry[1], entry[2]) - Math.min(entry[0], entry[1], entry[2]) <= BACKGROUND_TONE_TOLERANCE;
+    });
+    if (otherTones.length < samples.length * BACKGROUND_SECONDARY_MIN_SHARE) {
+      return [primary];
+    }
+    const secondary = getMedianColor(otherTones);
+    const consistentTones = otherTones.filter(function (entry) {
+      return getColorDistance(entry, 0, secondary) <= BACKGROUND_TONE_TOLERANCE;
+    });
+    return consistentTones.length >= otherTones.length * 0.7 ? [primary, secondary] : [primary];
+  }
+
+  function getMedianColor(entries) {
     return [0, 1, 2].map(function (channel) {
-      const values = lightestSamples.map(function (entry) { return entry[channel]; }).sort(function (a, b) { return a - b; });
+      const values = entries.map(function (entry) { return entry[channel]; }).sort(function (a, b) { return a - b; });
       return values[Math.floor(values.length / 2)];
     });
   }
@@ -1544,9 +1612,40 @@
     );
   }
 
-  function applyBackgroundTransparency(pixels, pixelIndex, backgroundColor) {
-    const distance = getColorDistance(pixels, pixelIndex, backgroundColor);
-    const alphaScale = Math.max(0, Math.min(1, (distance - 3) / (BACKGROUND_FULL_ALPHA_DISTANCE - 3)));
+  // 找最接近的背景色；介於兩種棋盤格色之間的中性色（格子交界的抗鋸齒）也算背景。
+  function matchBackgroundColor(pixels, pixelIndex, backgroundPalette) {
+    let bestColor = backgroundPalette[0];
+    let bestDistance = getColorDistance(pixels, pixelIndex, bestColor);
+    for (let index = 1; index < backgroundPalette.length; index += 1) {
+      const distance = getColorDistance(pixels, pixelIndex, backgroundPalette[index]);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestColor = backgroundPalette[index];
+      }
+    }
+
+    if (backgroundPalette.length > 1 && bestDistance > 0) {
+      const red = pixels[pixelIndex];
+      const green = pixels[pixelIndex + 1];
+      const blue = pixels[pixelIndex + 2];
+      const brightness = (red + green + blue) / 3;
+      const toneBrightness = backgroundPalette.map(function (color) { return (color[0] + color[1] + color[2]) / 3; });
+      const isNeutral = Math.max(red, green, blue) - Math.min(red, green, blue) <= BACKGROUND_TONE_TOLERANCE;
+      if (
+        isNeutral &&
+        brightness >= Math.min.apply(null, toneBrightness) - BACKGROUND_TONE_TOLERANCE / 2 &&
+        brightness <= Math.max.apply(null, toneBrightness) + BACKGROUND_TONE_TOLERANCE / 2
+      ) {
+        bestDistance = 0;
+      }
+    }
+    return { color: bestColor, distance: bestDistance };
+  }
+
+  function applyBackgroundTransparency(pixels, pixelIndex, backgroundPalette) {
+    const match = matchBackgroundColor(pixels, pixelIndex, backgroundPalette);
+    const backgroundColor = match.color;
+    const alphaScale = Math.max(0, Math.min(1, (match.distance - 3) / (BACKGROUND_FULL_ALPHA_DISTANCE - 3)));
     const originalAlpha = pixels[pixelIndex + 3] / 255;
     const newAlpha = originalAlpha * alphaScale;
 
@@ -1613,6 +1712,127 @@
       trimmedCanvas.height
     );
     return trimmedCanvas;
+  }
+
+  // 鄰格角色的鞋底、文字邊角常越過格線，裁切後在貼圖邊緣留下細條。
+  // 只清除「碰到邊緣、沿邊緣扁長、面積很小」的獨立碎片，貼邊的主體與文字不受影響。
+  function removeEdgeFragments(canvas) {
+    const width = canvas.width;
+    const height = canvas.height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const imageData = context.getImageData(0, 0, width, height);
+    const pixels = imageData.data;
+    const labels = new Int32Array(width * height);
+    const components = [];
+    let opaqueTotal = 0;
+
+    for (let start = 0; start < width * height; start += 1) {
+      if (labels[start] || pixels[start * 4 + 3] <= ALPHA_THRESHOLD) {
+        continue;
+      }
+      const component = { id: components.length + 1, area: 0, minX: width, minY: height, maxX: -1, maxY: -1 };
+      const queue = [start];
+      labels[start] = component.id;
+      for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
+        const position = queue[queueIndex];
+        const x = position % width;
+        const y = (position - x) / width;
+        component.area += 1;
+        component.minX = Math.min(component.minX, x);
+        component.maxX = Math.max(component.maxX, x);
+        component.minY = Math.min(component.minY, y);
+        component.maxY = Math.max(component.maxY, y);
+        for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+          for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+            const nextX = x + offsetX;
+            const nextY = y + offsetY;
+            if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height) {
+              continue;
+            }
+            const next = nextY * width + nextX;
+            if (!labels[next] && pixels[next * 4 + 3] > ALPHA_THRESHOLD) {
+              labels[next] = component.id;
+              queue.push(next);
+            }
+          }
+        }
+      }
+      opaqueTotal += component.area;
+      components.push(component);
+    }
+
+    const removable = new Uint8Array(components.length + 1);
+    let removedAny = false;
+    components.forEach(function (component) {
+      if (component.area > opaqueTotal * EDGE_FRAGMENT_MAX_SHARE) {
+        return;
+      }
+      const spanX = component.maxX - component.minX + 1;
+      const spanY = component.maxY - component.minY + 1;
+      const edges = [
+        { touches: component.minY === 0, depth: component.maxY + 1, along: spanX, limit: height },
+        { touches: component.maxY === height - 1, depth: height - component.minY, along: spanX, limit: height },
+        { touches: component.minX === 0, depth: component.maxX + 1, along: spanY, limit: width },
+        { touches: component.maxX === width - 1, depth: width - component.minX, along: spanY, limit: width }
+      ];
+      const isSliver = edges.some(function (edge) {
+        return edge.touches &&
+          edge.depth <= Math.max(EDGE_SPECK_MAX_DEPTH, edge.limit * EDGE_FRAGMENT_MAX_DEPTH_RATIO) &&
+          (edge.along >= edge.depth * 2 || edge.depth <= EDGE_SPECK_MAX_DEPTH);
+      });
+      if (isSliver) {
+        removable[component.id] = 1;
+        removedAny = true;
+      }
+    });
+
+    if (!removedAny) {
+      return canvas;
+    }
+    for (let position = 0; position < width * height; position += 1) {
+      if (removable[labels[position]]) {
+        pixels.fill(0, position * 4, position * 4 + 4);
+      }
+    }
+    context.putImageData(imageData, 0, 0);
+    return canvas;
+  }
+
+  // LINE 要求內容與邊緣保留約 10 px、寬高為偶數：先依輸出規格縮放內容，再補透明邊。
+  function fitStickerCanvas(canvas) {
+    const exportPreset = getExportPreset();
+    const content = trimTransparentArea(canvas, 0);
+    const boundedScale = Math.min(
+      (exportPreset.maxWidth - OUTPUT_MARGIN * 2) / content.width,
+      (exportPreset.maxHeight - OUTPUT_MARGIN * 2) / content.height
+    );
+    const scale = exportPreset.lineCompliant
+      ? Math.min(1, boundedScale)
+      : Math.min(exportPreset.scale, boundedScale);
+    const contentWidth = Math.max(1, Math.round(content.width * scale));
+    const contentHeight = Math.max(1, Math.round(content.height * scale));
+    const width = roundUpToEven(contentWidth + OUTPUT_MARGIN * 2);
+    const height = roundUpToEven(contentHeight + OUTPUT_MARGIN * 2);
+
+    const fittedCanvas = document.createElement("canvas");
+    fittedCanvas.width = width;
+    fittedCanvas.height = height;
+    const context = fittedCanvas.getContext("2d", { willReadFrequently: true });
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.clearRect(0, 0, width, height);
+    context.drawImage(
+      content,
+      Math.floor((width - contentWidth) / 2),
+      Math.floor((height - contentHeight) / 2),
+      contentWidth,
+      contentHeight
+    );
+    return fittedCanvas;
+  }
+
+  function roundUpToEven(value) {
+    return value % 2 === 0 ? value : value + 1;
   }
 
   function analyzeStickerQuality(canvas) {
@@ -1694,6 +1914,9 @@
     }
     if (!getExportPreset().lineCompliant) {
       return { valid: true, message: getExportPreset().label + "・非 LINE 上架檔" };
+    }
+    if (!state.sourceHasTransparency && !state.removeLightBackground) {
+      return { valid: false, message: "⚠ 保留白底，LINE 需透明背景" };
     }
     if (width > MAX_STICKER_WIDTH || height > MAX_STICKER_HEIGHT) {
       return { valid: false, message: "⚠ 尺寸超限，需調整" };
