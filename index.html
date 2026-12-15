@@ -73,7 +73,7 @@
               </div>
             </div>
             <p class="section-helper">
-              從你的相簿或資料夾選一張規則排列的大圖。
+              從你的相簿或資料夾選一張規則排列的大圖。還沒有大圖？<a class="inline-link" href="#prompt-builder" id="open-prompt-link">先複製 AI 提示詞</a>
             </p>
             <label class="upload-zone" id="upload-zone" for="image-input">
               <span class="upload-icon" aria-hidden="true"
@@ -264,11 +264,15 @@
               </div>
             </div>
             <div class="size-guide" aria-live="polite">
-              <span class="summary-label">建議來源尺寸</span>
-              <strong id="recommended-image-size">1024 × 1536 px</strong>
+              <div>
+                <span class="summary-label">建議來源尺寸</span>
+                <strong id="recommended-image-size">1024 × 1536 px</strong>
+              </div>
               <span class="size-divider" aria-hidden="true"></span>
-              <span class="summary-label">單格</span>
-              <strong id="recommended-cell-size">256 × 256 px</strong>
+              <div>
+                <span class="summary-label">單格</span>
+                <strong id="recommended-cell-size">256 × 256 px</strong>
+              </div>
             </div>
             <section class="resolution-panel" aria-labelledby="resolution-title">
               <div class="resolution-heading">
@@ -276,21 +280,21 @@
                 <p class="overline">輸出設定</p>
                 <h3 id="resolution-title">來源清晰度與下載格式</h3>
                 </div>
-                <span class="resolution-status" id="source-resolution-status">高清來源</span>
+                <span class="resolution-status" id="source-resolution-status">標準來源</span>
               </div>
               <fieldset class="resolution-options">
                 <legend>來源清晰度</legend>
-                <label class="resolution-option"
-                  ><input type="radio" name="source-resolution" value="standard" /><span><strong>標準</strong><small>256 px／格</small></span></label
-                >
                 <label class="resolution-option is-selected"
-                  ><input type="radio" name="source-resolution" value="high" checked /><span><strong>高清</strong><small>512 px／格</small></span></label
+                  ><input type="radio" name="source-resolution" value="standard" checked /><span><strong>標準</strong><small>256 px／格</small></span></label
+                >
+                <label class="resolution-option"
+                  ><input type="radio" name="source-resolution" value="high" /><span><strong>高清</strong><small>512 px／格</small></span></label
                 >
                 <label class="resolution-option"
                   ><input type="radio" name="source-resolution" value="master" /><span><strong>主檔</strong><small>1024 px／格</small></span></label
                 >
               </fieldset>
-              <p class="resolution-note" id="source-resolution-note" aria-live="polite">只影響 AI Prompt 建議，不會放大已上傳圖片。</p>
+              <p class="resolution-note" id="source-resolution-note" aria-live="polite">只影響 AI 提示詞建議，不會放大已上傳圖片。</p>
               <fieldset class="resolution-options export-resolution-options">
                 <legend>下載格式</legend>
                 <label class="resolution-option is-selected"
@@ -303,12 +307,12 @@
                   ><input type="radio" name="export-resolution" value="hd" /><span><strong>2× HD</strong><small>非 LINE 主檔</small></span></label
                 >
               </fieldset>
-              <p class="resolution-note" id="export-resolution-note" aria-live="polite">LINE：單張最多 370 × 320 px、1 MB。</p>
+              <p class="resolution-note" id="export-resolution-note" aria-live="polite">LINE：最多 370 × 320 px、1 MB，四周自動留 10 px、寬高調成偶數。</p>
             </section>
-            <details class="prompt-builder">
+            <details class="prompt-builder" id="prompt-builder">
               <summary class="prompt-builder-header">
                 <div>
-                  <p class="overline">AI PROMPT</p>
+                  <p class="overline">AI 提示詞</p>
                   <h3 id="prompt-builder-title">貼圖文字</h3>
                 </div>
                 <span class="prompt-toggle"
@@ -319,6 +323,9 @@
                 ></span>
               </summary>
               <div class="prompt-content">
+                <p class="prompt-howto">
+                  先準備好 Q 版角色圖。複製提示詞後，連同角色圖一起貼給 ChatGPT 等生圖 AI，生成的大圖再回到這裡上傳。
+                </p>
                 <label class="prompt-label" for="sticker-phrases"
                   >每行一則文字，順序由左至右、由上至下</label
                 >
@@ -446,14 +453,14 @@
               /></svg
           ></span>
           <div>
-            <p>做完要放哪裡？</p>
+            <p>角色指令和句子清單</p>
             <a
               class="cloud-link"
-              id="cloud-folder-link"
+              id="guide-doc-link"
               href="https://docs.google.com/document/d/13Cl-Zr3Vk99Xa7McNSn-I8WwA6MdVRkHs1YmG45oulQ/edit"
               target="_blank"
               rel="noopener noreferrer"
-              >開啟我的雲端資料夾
+              >開啟貼圖教學文件
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M7 17 17 7m-7 0h7v7" /></svg
             ></a>
